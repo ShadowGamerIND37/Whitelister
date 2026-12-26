@@ -53,9 +53,9 @@ public final class DiscordBot {
    public DiscordBot(Settings var1, WhitelistService var2, Logger var3, String var4, String var5) {
       this.http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10L)).build();
       this.exec = Executors.newSingleThreadScheduledExecutor((var0) -> {
-         Thread var1 = new Thread(var0, "FeatherWhitelist-Discord");
-         var1.setDaemon(true);
-         return var1;
+         Thread varThread = new Thread(var0, "FeatherWhitelist-Discord");
+         varThread.setDaemon(true);
+         return varThread;
       });
       this.ready = new CompletableFuture();
       this.sending = CompletableFuture.completedFuture((Object)null);
@@ -329,7 +329,7 @@ public final class DiscordBot {
          }
 
          if (var4) {
-            this.ready.complete((Object)null);
+            this.ready.complete(null);
          } else {
             String var7 = "channel-id is not visible to the bot or not in guild-id (HTTP " + var1.statusCode() + ")";
             this.log.severe(var7);
