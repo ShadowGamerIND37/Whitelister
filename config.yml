@@ -1,0 +1,29 @@
+discord:
+  token: "PUT_BOT_TOKEN_HERE"      # keep this secret
+  guild-id: "PUT_SERVER_ID_HERE"   # keep the quotes
+  channel-id: "PUT_CHANNEL_ID_HERE"
+
+minecraft:
+  server-ip: "play.celestialsmp.bond"
+
+# Placeholders: {user} {username} {server}
+success-embed:
+  color: "#8B5CF6"
+  title: "✦ WHITELISTED"
+  description: |-
+    Welcome to CelestialSMP, {user}!
+
+    - Username: "{username}"
+    - Server: "{server}"
+
+    You're ready to play!
+
+    CelestialSMP ✦
+
+messages:
+  already-whitelisted: '{user}, "{username}" is already whitelisted.'
+  invalid-username: "{user}, send only your Minecraft username (3-16 letters, numbers or _)."
+  failure: '{user}, I could not whitelist "{username}". Please tell an admin.'
+
+leave-detection:
+  enabled: true
