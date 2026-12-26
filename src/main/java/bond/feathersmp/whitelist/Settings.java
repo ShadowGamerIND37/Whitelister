@@ -1,4 +1,4 @@
-package bond.celestialsmp.whitelist;
+package bond.feathersmp.whitelist;
 
 public record Settings(String token, String guildId, String channelId, String serverIp, int color, String title, String description, String duplicate, String invalid, String failure, boolean leaveDetection) {
    public boolean connectionChanged(Settings var1) {

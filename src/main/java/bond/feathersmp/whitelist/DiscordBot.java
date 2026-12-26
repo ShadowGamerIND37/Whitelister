@@ -1,4 +1,4 @@
-package bond.celestialsmp.whitelist;
+package bond.feathersmp.whitelist;
 
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -22,6 +22,10 @@ import java.util.concurrent.TimeUnit;
 import java.util.logging.Logger;
 
 public final class DiscordBot {
+   private static final String PLUGIN_VERSION = "2.0.0";
+   private static final int INTENT_GUILD_MEMBERS = 1 << 1;
+   private static final int INTENT_GUILD_MESSAGES = 1 << 9;
+   private static final int INTENT_MESSAGE_CONTENT = 1 << 15;
    private final Settings cfg;
    private final WhitelistService service;
    private final Logger log;
@@ -49,7 +53,7 @@ public final class DiscordBot {
    public DiscordBot(Settings var1, WhitelistService var2, Logger var3, String var4, String var5) {
       this.http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10L)).build();
       this.exec = Executors.newSingleThreadScheduledExecutor((var0) -> {
-         Thread var1 = new Thread(var0, "CelestialWhitelist-Discord");
+         Thread var1 = new Thread(var0, "FeatherWhitelist-Discord");
          var1.setDaemon(true);
          return var1;
       });
@@ -99,7 +103,9 @@ public final class DiscordBot {
          this.socket.abort();
       }
 
-      this.http.shutdown();
+      // Note: HttpClient.shutdown() blocks until pending requests finish, which
+      // would stall this single-threaded executor. The client's threads are
+      // daemon threads, so dropping the reference is enough on reload.
       this.exec.shutdown();
    }
 
@@ -149,7 +155,12 @@ public final class DiscordBot {
          this.sending = CompletableFuture.completedFuture((Object)null);
          long var2 = Math.min(60L, 1L << Math.min(this.failures++, 6));
          this.log.warning("Discord " + var1 + "; reconnecting in " + var2 + "s");
-         this.exec.schedule(this::connect, var2, TimeUnit.SECONDS);
+
+         try {
+            this.exec.schedule(this::connect, var2, TimeUnit.SECONDS);
+         } catch (RejectedExecutionException var3) {
+            this.log.warning("Discord reconnect cancelled (bot is shutting down)");
+         }
       }
    }
 
@@ -163,7 +174,13 @@ public final class DiscordBot {
 
    private void handle(WebSocket var1, Map<?, ?> var2) {
       this.socket = var1;
-      int var3 = ((Number)var2.get("op")).intValue();
+      Object var3x = var2.get("op");
+      if (!(var3x instanceof Number)) {
+         this.log.warning("Bad Discord event: missing 'op' field");
+         return;
+      }
+
+      int var3 = ((Number)var3x).intValue();
       Object var5 = var2.get("s");
       if (var5 instanceof Number var4) {
          this.sequence = var4.longValue();
@@ -172,7 +189,13 @@ public final class DiscordBot {
       Object var8 = var2.get("d");
       switch (var3) {
          case 0:
-            this.dispatch((String)var2.get("t"), (Map)var8);
+            Object var9x = var2.get("t");
+            if (var9x instanceof String var10 && var8 instanceof Map) {
+               this.dispatch(var10, (Map)var8);
+            } else {
+               this.log.warning("Bad Discord event: missing 't' or 'd' field");
+            }
+
             break;
          case 1:
             this.send(var1, 1, this.sequence);
@@ -197,6 +220,11 @@ public final class DiscordBot {
             this.reconnect("invalidated the session");
             break;
          case 10:
+            if (!(var8 instanceof Map) || !(((Map)var8).get("heartbeat_interval") instanceof Number)) {
+               this.log.warning("Bad Discord event: missing 'heartbeat_interval' field");
+               return;
+            }
+
             long var9 = ((Number)((Map)var8).get("heartbeat_interval")).longValue();
             this.acked = true;
             if (this.heartbeat != null) {
@@ -212,10 +240,14 @@ public final class DiscordBot {
                }
             }, (long)((double)var9 * Math.random()), var9, TimeUnit.MILLISECONDS);
             if (this.sessionId != null) {
-               this.send(var1, 6, Map.of("token", this.cfg.token(), "session_id", this.sessionId, "seq", this.sequence));
+               LinkedHashMap var11 = new LinkedHashMap();
+               var11.put("token", this.cfg.token());
+               var11.put("session_id", this.sessionId);
+               var11.put("seq", this.sequence);
+               this.send(var1, 6, var11);
             } else {
-               int var7 = '舁' | (this.cfg.leaveDetection() ? 2 : 0);
-               this.send(var1, 2, Map.of("token", this.cfg.token(), "intents", var7, "properties", Map.of("os", "linux", "browser", "cw", "device", "cw")));
+               int var7 = INTENT_GUILD_MESSAGES | INTENT_MESSAGE_CONTENT | (this.cfg.leaveDetection() ? INTENT_GUILD_MEMBERS : 0);
+               this.send(var1, 2, Map.of("token", this.cfg.token(), "intents", var7, "properties", Map.of("os", osName(), "browser", "FeatherWhitelist", "device", "FeatherWhitelist")));
             }
             break;
          case 11:
@@ -224,15 +256,19 @@ public final class DiscordBot {
 
    }
 
+   private static String osName() {
+      String var0 = System.getProperty("os.name", "linux").toLowerCase(java.util.Locale.ROOT).replace(" ", "");
+      return var0.contains("win") ? "windows" : (var0.contains("mac") || var0.contains("darwin") ? "darwin" : "linux");
+   }
+
    private void dispatch(String var1, Map<?, ?> var2) {
       switch (var1) {
          case "READY":
             this.sessionId = (String)var2.get("session_id");
             this.resumeUrl = (String)var2.get("resume_gateway_url");
             this.failures = 0;
-            Logger var10000 = this.log;
-            Map var10001 = (Map)var2.get("user");
-            var10000.info("Discord logged in as " + String.valueOf(var10001.get("username")));
+            Object var11 = var2.get("user");
+            this.log.info("Discord logged in as " + String.valueOf(var11 instanceof Map ? ((Map)var11).get("username") : null));
             this.verifyChannel();
             this.checkDepartedMembers();
             break;
@@ -240,29 +276,64 @@ public final class DiscordBot {
             this.failures = 0;
             break;
          case "MESSAGE_CREATE":
-            Map var5 = (Map)var2.get("author");
-            int var6 = ((Number)var2.get("type")).intValue();
+            Object var12 = var2.get("author");
+            Object var13 = var2.get("type");
+            Object var14 = var2.get("content");
+            if (!(var12 instanceof Map) || !(var13 instanceof Number) || !(var14 instanceof String)) {
+               break;
+            }
+
+            Map var5 = (Map)var12;
+            int var6 = ((Number)var13).intValue();
+            String var15 = (String)var14;
+            if (var15.isBlank()) {
+               break;
+            }
+
             if (this.cfg.guildId().equals(var2.get("guild_id")) && this.cfg.channelId().equals(var2.get("channel_id")) && var2.get("member") != null && var2.get("webhook_id") == null && !Boolean.TRUE.equals(var5.get("bot")) && (var6 == 0 || var6 == 19)) {
-               this.service.submit(this, (String)var5.get("id"), (String)var2.get("id"), (String)var2.get("content"));
+               Object var16 = var5.get("id");
+               Object var17 = var2.get("id");
+               if (var16 instanceof String && var17 instanceof String) {
+                  this.service.submit(this, (String)var16, (String)var17, var15);
+               }
             }
             break;
          case "GUILD_MEMBER_REMOVE":
-            if (this.cfg.guildId().equals(var2.get("guild_id"))) {
-               this.service.memberLeft((String)((Map)var2.get("user")).get("id"));
+            if (this.cfg.guildId().equals(var2.get("guild_id")) && var2.get("user") instanceof Map) {
+               Object var18 = ((Map)var2.get("user")).get("id");
+               if (var18 instanceof String) {
+                  this.service.memberLeft((String)var18);
+               }
             }
       }
 
    }
 
    private void verifyChannel() {
-      this.rest("GET", "/channels/" + this.cfg.channelId(), (String)null, 0).thenAccept((var1) -> {
-         boolean var2 = var1.statusCode() == 200 && this.cfg.guildId().equals(((Map)Json.parse((String)var1.body())).get("guild_id"));
-         if (var2) {
-            this.ready.complete((Object)null);
-         } else {
-            String var3 = "channel-id is not visible to the bot or not in guild-id (HTTP " + var1.statusCode() + ")";
+      this.rest("GET", "/channels/" + this.cfg.channelId(), (String)null, 0).whenComplete((var1, var2) -> {
+         if (var2 != null) {
+            String var3 = "could not verify channel-id: " + var2.getMessage();
             this.log.severe(var3);
             this.ready.completeExceptionally(new IllegalStateException(var3));
+            return;
+         }
+
+         boolean var4 = false;
+         if (var1.statusCode() == 200) {
+            try {
+               Object var5 = Json.parse((String)var1.body());
+               var4 = var5 instanceof Map && this.cfg.guildId().equals(((Map)var5).get("guild_id"));
+            } catch (Exception var6) {
+               this.log.warning("Could not parse channel response: " + var6.getMessage());
+            }
+         }
+
+         if (var4) {
+            this.ready.complete((Object)null);
+         } else {
+            String var7 = "channel-id is not visible to the bot or not in guild-id (HTTP " + var1.statusCode() + ")";
+            this.log.severe(var7);
+            this.ready.completeExceptionally(new IllegalStateException(var7));
          }
 
       });
@@ -271,14 +342,23 @@ public final class DiscordBot {
    private void checkDepartedMembers() {
       if (this.cfg.leaveDetection()) {
          for(String var2 : this.service.linkedUsers()) {
-            this.rest("GET", "/guilds/" + this.cfg.guildId() + "/members/" + var2, (String)null, 0).thenAccept((var2x) -> {
+            this.rest("GET", "/guilds/" + this.cfg.guildId() + "/members/" + var2, (String)null, 0).whenComplete((var2x, var3) -> {
+               if (var3 != null) {
+                  this.log.warning("Could not check departed member " + var2 + ": " + var3.getMessage());
+                  return;
+               }
+
                if (var2x.statusCode() == 404) {
-                  Object var4 = Json.parse((String)var2x.body());
-                  if (var4 instanceof Map) {
-                     Map var3 = (Map)var4;
-                     if (Long.valueOf(10007L).equals(var3.get("code"))) {
-                        this.service.memberLeft(var2);
+                  try {
+                     Object var4 = Json.parse((String)var2x.body());
+                     if (var4 instanceof Map) {
+                        Map var5 = (Map)var4;
+                        if (Long.valueOf(10007L).equals(var5.get("code"))) {
+                           this.service.memberLeft(var2);
+                        }
                      }
+                  } catch (Exception var6) {
+                     this.log.warning("Could not parse member response for " + var2 + ": " + var6.getMessage());
                   }
                }
 
@@ -309,16 +389,41 @@ public final class DiscordBot {
    }
 
    private CompletableFuture<HttpResponse<String>> rest(String var1, String var2, String var3, int var4) {
-      HttpRequest var5 = HttpRequest.newBuilder(URI.create(this.api + var2)).timeout(Duration.ofSeconds(15L)).header("Authorization", "Bot " + this.cfg.token()).header("Content-Type", "application/json").header("User-Agent", "DiscordBot (https://celestialsmp.bond, 2.0.0)").method(var1, var3 == null ? BodyPublishers.noBody() : BodyPublishers.ofString(var3)).build();
+      HttpRequest var5 = HttpRequest.newBuilder(URI.create(this.api + var2)).timeout(Duration.ofSeconds(15L)).header("Authorization", "Bot " + this.cfg.token()).header("Content-Type", "application/json").header("User-Agent", "DiscordBot (https://feathersmp.bond, " + PLUGIN_VERSION + ")").method(var1, var3 == null ? BodyPublishers.noBody() : BodyPublishers.ofString(var3)).build();
       return this.http.sendAsync(var5, BodyHandlers.ofString()).thenCompose((var5x) -> {
          if (var5x.statusCode() == 429 && var4 < 5) {
-            double var6 = (Double)var5x.headers().firstValue("Retry-After").map(Double::parseDouble).orElse((double)1.0F);
-            Executor var8 = CompletableFuture.delayedExecutor((long)(var6 * (double)1000.0F), TimeUnit.MILLISECONDS);
-            return CompletableFuture.supplyAsync(() -> null, var8).thenCompose((var5) -> this.rest(var1, var2, var3, var4 + 1));
+            double var6 = retryAfterSeconds(var5x);
+            Executor var8 = CompletableFuture.delayedExecutor((long)(var6 * 1000.0), TimeUnit.MILLISECONDS);
+            return CompletableFuture.supplyAsync(() -> null, var8).thenCompose((var7) -> this.rest(var1, var2, var3, var4 + 1));
          } else {
             return CompletableFuture.completedFuture(var5x);
          }
       });
+   }
+
+   private static double retryAfterSeconds(HttpResponse<?> var0) {
+      double var1 = var0.headers().firstValue("Retry-After").map((var2) -> {
+         try {
+            return Double.parseDouble(var2);
+         } catch (NumberFormatException var3) {
+            return -1.0;
+         }
+      }).orElse(-1.0);
+      if (var1 < 0.0) {
+         try {
+            Object var2 = Json.parse((String)var0.body());
+            if (var2 instanceof Map && ((Map)var2).get("retry_after") instanceof Number) {
+               var1 = ((Number)((Map)var2).get("retry_after")).doubleValue();
+            }
+         } catch (Exception var3) {
+         }
+      }
+
+      if (var1 < 0.0) {
+         return 1.0;
+      }
+
+      return Math.min(var1, 60.0);
    }
 
    private final class Listener implements WebSocket.Listener {

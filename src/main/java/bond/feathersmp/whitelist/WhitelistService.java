@@ -1,4 +1,4 @@
-package bond.celestialsmp.whitelist;
+package bond.feathersmp.whitelist;
 
 import java.util.Set;
 import java.util.UUID;
@@ -25,9 +25,14 @@ public final class WhitelistService {
    }
 
    public void submit(DiscordBot var1, String var2, String var3, String var4) {
-      String var5 = var4.strip();
+      String var5 = var4 == null ? "" : var4.strip();
       this.mainThread.execute(() -> {
          Settings var5x = (Settings)this.settings.get();
+         if (var5x == null) {
+            this.log.warning("Ignored whitelist request: plugin settings are not loaded yet");
+            return;
+         }
+
          if (!NAME.matcher(var5).matches()) {
             this.reply(var1, var3, var5x, "Invalid username", var5x.invalid(), var2, "");
          } else {
@@ -39,6 +44,12 @@ public final class WhitelistService {
 
                UUID var6 = this.whitelist.add(var5);
                if (var6 == null) {
+                  if (this.whitelist.contains(var5)) {
+                     this.log.warning(var5 + " was whitelisted but its UUID is unknown, so the Discord link could not be saved");
+                     this.reply(var1, var3, var5x, var5x.title(), var5x.description(), var2, var5);
+                     return;
+                  }
+
                   throw new IllegalStateException("server did not add the entry");
                }
 
@@ -66,7 +77,8 @@ public final class WhitelistService {
    }
 
    public void memberLeft(String var1) {
-      if (((Settings)this.settings.get()).leaveDetection()) {
+      Settings var2 = (Settings)this.settings.get();
+      if (var2 != null && var2.leaveDetection()) {
          this.mainThread.execute(() -> {
             for(UUID var3 : this.store.ownedBy(var1)) {
                try {

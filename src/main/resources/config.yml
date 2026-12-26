@@ -4,21 +4,21 @@ discord:
   channel-id: "PUT_CHANNEL_ID_HERE"
 
 minecraft:
-  server-ip: "play.celestialsmp.bond"
+  server-ip: "play.feathersmp.bond"
 
 # Placeholders: {user} {username} {server}
 success-embed:
   color: "#8B5CF6"
   title: "✦ WHITELISTED"
   description: |-
-    Welcome to CelestialSMP, {user}!
+    Welcome to FeatherSmp, {user}!
 
     - Username: "{username}"
     - Server: "{server}"
 
     You're ready to play!
 
-    CelestialSMP ✦
+    FeatherSmp ✦
 
 messages:
   already-whitelisted: '{user}, "{username}" is already whitelisted.'

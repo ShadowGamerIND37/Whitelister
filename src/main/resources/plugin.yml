@@ -1,0 +1,10 @@
+name: FeatherWhitelist
+version: ${project.version}
+author: FeatherSmp
+main: bond.feathersmp.whitelist.FeatherWhitelist
+api-version: '1.21'
+description: Discord-driven whitelisting for FeatherSmp
+permissions:
+  feathersmp.whitelist.reload:
+    description: Reload FeatherWhitelist with /whitelist reload
+    default: op

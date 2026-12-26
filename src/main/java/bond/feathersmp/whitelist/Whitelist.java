@@ -1,4 +1,4 @@
-package bond.celestialsmp.whitelist;
+package bond.feathersmp.whitelist;
 
 import java.util.UUID;
 

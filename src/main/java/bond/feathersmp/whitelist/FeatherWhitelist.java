@@ -1,4 +1,4 @@
-package bond.celestialsmp.whitelist;
+package bond.feathersmp.whitelist;
 
 import java.io.File;
 import java.nio.charset.StandardCharsets;
@@ -17,11 +17,12 @@ import org.bukkit.event.server.RemoteServerCommandEvent;
 import org.bukkit.event.server.ServerCommandEvent;
 import org.bukkit.plugin.java.JavaPlugin;
 
-public final class CelestialWhitelist extends JavaPlugin implements Listener, Whitelist {
+public final class FeatherWhitelist extends JavaPlugin implements Listener, Whitelist {
    private volatile Settings settings;
    private WhitelistService service;
-   private DiscordBot bot;
+   private volatile DiscordBot bot;
 
+   @Override
    public void onEnable() {
       this.saveDefaultConfig();
 
@@ -47,6 +48,7 @@ public final class CelestialWhitelist extends JavaPlugin implements Listener, Wh
       this.apply(Bukkit.getConsoleSender());
    }
 
+   @Override
    public void onDisable() {
       if (this.bot != null) {
          this.bot.shutdown();
@@ -60,36 +62,58 @@ public final class CelestialWhitelist extends JavaPlugin implements Listener, Wh
       try {
          var2 = this.load();
       } catch (Exception var4) {
-         var1.sendMessage("[CelestialWhitelist] Failed to load config.yml: " + var4.getMessage());
+         var1.sendMessage("[FeatherWhitelist] Failed to load config.yml: " + var4.getMessage());
          return;
       }
 
       boolean var3 = this.bot == null || this.bot.isDead() || var2.connectionChanged(this.settings);
       this.settings = var2;
       if (!var3) {
-         var1.sendMessage("[CelestialWhitelist] Reloaded. Messages updated.");
+         var1.sendMessage("[FeatherWhitelist] Reloaded. Messages updated.");
       } else {
          if (this.bot != null) {
             this.bot.shutdown();
          }
 
          this.bot = new DiscordBot(var2, this.service, this.getLogger());
-         var1.sendMessage("[CelestialWhitelist] Connecting to Discord...");
+         var1.sendMessage("[FeatherWhitelist] Connecting to Discord...");
          this.bot.start().orTimeout(20L, TimeUnit.SECONDS).whenComplete((var2x, var3x) -> {
             if (this.isEnabled()) {
-               Bukkit.getScheduler().runTask(this, () -> var1.sendMessage(var3x == null ? "[CelestialWhitelist] Success: Discord connected." : "[CelestialWhitelist] Failed: " + var3x.getMessage() + " (see console)"));
+               Bukkit.getScheduler().runTask(this, () -> var1.sendMessage(var3x == null ? "[FeatherWhitelist] Success: Discord connected." : "[FeatherWhitelist] Failed: " + describe(var3x) + " (see console)"));
             }
          });
       }
    }
 
+   private static String describe(Throwable var0) {
+      String var1 = var0.getMessage();
+      return var1 == null || var1.isBlank() ? var0.getClass().getSimpleName() : var1;
+   }
+
    private Settings load() throws Exception {
+      this.saveDefaultConfig();
       YamlConfiguration var1 = new YamlConfiguration();
       var1.load(new File(this.getDataFolder(), "config.yml"));
       String var2 = required(var1, "discord.token");
       String var3 = snowflake(var1, "discord.guild-id");
       String var4 = snowflake(var1, "discord.channel-id");
-      return new Settings(var2, var3, var4, required(var1, "minecraft.server-ip"), Integer.parseInt(var1.getString("success-embed.color", "#8B5CF6").replace("#", ""), 16), required(var1, "success-embed.title"), required(var1, "success-embed.description"), required(var1, "messages.already-whitelisted"), required(var1, "messages.invalid-username"), required(var1, "messages.failure"), var1.getBoolean("leave-detection.enabled", true));
+      return new Settings(var2, var3, var4, required(var1, "minecraft.server-ip"), color(var1), required(var1, "success-embed.title"), required(var1, "success-embed.description"), required(var1, "messages.already-whitelisted"), required(var1, "messages.invalid-username"), required(var1, "messages.failure"), var1.getBoolean("leave-detection.enabled", true));
+   }
+
+   private static int color(YamlConfiguration var0) {
+      String var1 = var0.getString("success-embed.color", "#8B5CF6").strip().replace("#", "");
+      int var2;
+      try {
+         var2 = Integer.parseInt(var1, 16);
+      } catch (NumberFormatException var3) {
+         throw new IllegalArgumentException("success-embed.color must be a hex colour like #8B5CF6");
+      }
+
+      if (var2 < 0 || var2 > 16777215) {
+         throw new IllegalArgumentException("success-embed.color must be between #000000 and #FFFFFF");
+      }
+
+      return var2;
    }
 
    private static String required(YamlConfiguration var0, String var1) {
@@ -114,14 +138,16 @@ public final class CelestialWhitelist extends JavaPlugin implements Listener, Wh
       return UUID.nameUUIDFromBytes(("OfflinePlayer:" + var0).getBytes(StandardCharsets.UTF_8));
    }
 
+   @Override
    public boolean contains(String var1) {
       boolean var2 = Bukkit.getOnlineMode();
       return Bukkit.getWhitelistedPlayers().stream().anyMatch((var2x) -> var2 ? var1.equalsIgnoreCase(var2x.getName()) : offlineId(var1).equals(var2x.getUniqueId()));
    }
 
+   @Override
    public UUID add(String var1) {
       OfflinePlayer var2 = Bukkit.getOfflinePlayer(var1);
-      if (!Bukkit.getOnlineMode() && !var2.getUniqueId().equals(offlineId(var1))) {
+      if (!Bukkit.getOnlineMode() && (var2.getUniqueId() == null || !var2.getUniqueId().equals(offlineId(var1)))) {
          throw new IllegalStateException("server cache holds " + var1 + " with different capitalisation (" + var2.getName() + ")");
       } else {
          var2.setWhitelisted(true);
@@ -129,6 +155,7 @@ public final class CelestialWhitelist extends JavaPlugin implements Listener, Wh
       }
    }
 
+   @Override
    public void remove(UUID var1) {
       for(OfflinePlayer var3 : Bukkit.getWhitelistedPlayers()) {
          if (var3.getUniqueId().equals(var1)) {
@@ -141,7 +168,7 @@ public final class CelestialWhitelist extends JavaPlugin implements Listener, Wh
    private boolean handleReload(CommandSender var1, String var2) {
       if (!var2.strip().toLowerCase(Locale.ROOT).matches("/?(minecraft:)?whitelist\\s+reload")) {
          return false;
-      } else if (!var1.hasPermission("celestialsmp.whitelist.reload")) {
+      } else if (!var1.hasPermission("feathersmp.whitelist.reload")) {
          return false;
       } else {
          Bukkit.reloadWhitelist();
